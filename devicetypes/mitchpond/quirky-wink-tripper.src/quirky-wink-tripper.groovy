@@ -123,7 +123,10 @@ private Map parseCatchAllMessage(String description) {
 		switch(cluster.clusterId) {
 			case 0x0001:
 				log.debug "Received a catchall message for battery status. This should not happen."
-				results << createEvent(getBatteryResult(cluster.data.last()))
+				if (cluster.data) {
+                    def voltage = cluster.data.last() & 0xFF
+                    if (voltage != 0xFF) results << createEvent(getBatteryResult(voltage))
+                }
 				break
             }
         }
@@ -137,20 +140,22 @@ private boolean shouldProcessMessage(cluster) {
 	boolean ignoredMessage = cluster.profileId != 0x0104 || 
 		cluster.command == 0x0B ||
 		cluster.command == 0x07 ||
-		(cluster.data.size() > 0 && cluster.data.first() == 0x3e)
+		(cluster.data && cluster.data.size() > 0 && cluster.data.first() == 0x3e)
 	return !ignoredMessage
 }
 
 private parseReportAttributeMessage(String description) {
 	Map descMap = (description - "read attr - ").split(",").inject([:]) { map, param ->
-		def nameAndValue = param.split(":")
+		def nameAndValue = param.split(":", 2)
+        if (nameAndValue.size() != 2) return map
 		map += [(nameAndValue[0].trim()):nameAndValue[1].trim()]
 	}
 	//log.debug "Desc Map: $descMap"
 
 	def results = []
     
-	if (descMap.cluster == "0001" && descMap.attrId == "0020") {
+	if (descMap.cluster == "0001" && descMap.attrId == "0020" &&
+        descMap.value ==~ /[0-9a-fA-F]{1,2}/ && !descMap.value.equalsIgnoreCase("FF")) {
 		log.debug "Received battery level report"
 		results = createEvent(getBatteryResult(Integer.parseInt(descMap.value, 16)))
 	}
@@ -201,10 +206,10 @@ private getBatteryResult(volts) {
 	def batteryMap = [28:100, 27:100, 26:75, 25:50, 24:25, 23:20,
                           22:10, 21:0]
 	def minVolts = 21
-	def maxVolts = 30
+	def maxVolts = 28
 	def linkText = getLinkText(device)
 	def result = [name: 'battery']
-	log.debug("${linkText} reports batery voltage at ${rawValue/10}") //added logging for voltage level to help determine actual min voltage from users
+	log.debug("${linkText} reports battery voltage at ${volts/10}") //added logging for voltage level to help determine actual min voltage from users
     
     if (volts < minVolts) volts = minVolts
     	else if (volts > maxVolts) volts = maxVolts
